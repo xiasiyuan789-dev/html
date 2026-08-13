@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>门店数据查看与导出</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#F3F5F8;
+    --surface:#FFFFFF;
+    --border:#E3E7EE;
+    --border-strong:#CBD3E1;
+    --text:#131A2B;
+    --text-muted:#67728C;
+    --text-faint:#9AA3B8;
+    --primary:#1F4B99;
+    --primary-dark:#163A7A;
+    --primary-soft:#EAF0FC;
+    --ok:#1A9B6C;
+    --ok-soft:#E7F7EF;
+    --warn:#B7791F;
+    --warn-soft:#FCF3E3;
+    --off:#8A93A6;
+    --off-soft:#EEF0F4;
+    --danger:#C2402C;
+    --mono: "SF Mono", "Consolas", "JetBrains Mono", monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --radius: 8px;
+    --shadow: 0 1px 2px rgba(19,26,43,0.04), 0 1px 12px rgba(19,26,43,0.03);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family:var(--sans);
+    background:var(--bg);
+    color:var(--text);
+    padding:28px;
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1280px;margin:0 auto;}
+
+  /* Header */
+  .page-head{
+    display:flex; align-items:baseline; justify-content:space-between;
+    margin-bottom:20px; flex-wrap:wrap; gap:8px;
+  }
+  .page-head h1{
+    font-size:19px; font-weight:700; margin:0; letter-spacing:0.2px;
+  }
+  .page-head .sub{
+    font-size:12.5px; color:var(--text-muted); margin-top:4px;
+  }
+  .head-meta{
+    font-size:12px; color:var(--text-faint); font-family:var(--mono);
+  }
+
+  /* Card */
+  .card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+  }
+
+  /* Filter panel */
+  .filter-card{ padding:18px 20px 16px; margin-bottom:16px; }
+  .filter-grid{
+    display:grid;
+    grid-template-columns: 1.1fr 1.3fr 0.9fr 0.9fr 0.9fr auto;
+    gap:14px;
+    align-items:end;
+  }
+  .field{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .field label{
+    font-size:11.5px; color:var(--text-muted); font-weight:600;
+    letter-spacing:0.3px;
+  }
+  .field input, .field select{
+    height:34px;
+    border:1px solid var(--border-strong);
+    border-radius:6px;
+    padding:0 10px;
+    font-size:13px;
+    font-family:var(--sans);
+    color:var(--text);
+    background:#fff;
+    outline:none;
+    transition:border-color .12s ease, box-shadow .12s ease;
+    width:100%;
+  }
+  .field input::placeholder{color:var(--text-faint);}
+  .field input:focus, .field select:focus{
+    border-color:var(--primary);
+    box-shadow:0 0 0 3px var(--primary-soft);
+  }
+  .field select:disabled{background:var(--off-soft); color:var(--text-faint); cursor:not-allowed;}
+  .filter-actions{ display:flex; gap:8px; }
+
+  button{
+    font-family:var(--sans);
+    cursor:pointer;
+    border-radius:6px;
+    border:1px solid transparent;
+    font-size:13px;
+    font-weight:600;
+    height:34px;
+    padding:0 16px;
+    transition:background .12s ease, border-color .12s ease, transform .05s ease;
+    white-space:nowrap;
+  }
+  button:active{ transform:translateY(1px); }
+  .btn-primary{ background:var(--primary); color:#fff; }
+  .btn-primary:hover{ background:var(--primary-dark); }
+  .btn-ghost{ background:#fff; color:var(--text); border-color:var(--border-strong); }
+  .btn-ghost:hover{ background:var(--bg); }
+  .btn-export{ background:var(--ok); color:#fff; }
+  .btn-export:hover{ background:#158059; }
+  .btn-export-outline{ background:#fff; color:var(--ok); border-color:var(--ok); }
+  .btn-export-outline:hover{ background:var(--ok-soft); }
+
+  /* Toolbar */
+  .toolbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 20px; border-bottom:1px solid var(--border);
+    flex-wrap:wrap; gap:10px;
+  }
+  .toolbar .count{ font-size:13px; color:var(--text-muted); }
+  .toolbar .count b{ color:var(--text); font-family:var(--mono); font-weight:700; }
+  .export-group{ display:flex; gap:8px; align-items:center; position:relative; }
+  .export-hint{
+    font-size:11.5px; color:var(--text-faint); margin-left:2px;
+  }
+
+  /* Table */
+  .table-scroll{ overflow-x:auto; }
+  table{ width:100%; border-collapse:collapse; min-width:980px; }
+  thead th{
+    position:sticky; top:0; background:#FAFBFD; z-index:1;
+    text-align:left; font-size:11.5px; color:var(--text-muted);
+    font-weight:700; letter-spacing:0.3px;
+    padding:10px 14px; border-bottom:1px solid var(--border);
+    white-space:nowrap;
+  }
+  tbody td{
+    padding:11px 14px; font-size:13px; border-bottom:1px solid var(--border);
+    color:var(--text); vertical-align:middle;
+  }
+  tbody tr:hover{ background:#F8FAFD; }
+  td.id, th.id-col{ font-family:var(--mono); font-size:12.5px; color:var(--text-muted); }
+  td.addr{ color:var(--text-muted); max-width:260px; }
+  td.name{ font-weight:600; }
+
+  .badge{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:12px; font-weight:600;
+    padding:3px 9px; border-radius:100px;
+  }
+  .badge .dot{ width:6px; height:6px; border-radius:50%; }
+  .badge.open{ background:var(--ok-soft); color:var(--ok); }
+  .badge.open .dot{ background:var(--ok); box-shadow:0 0 0 0 rgba(26,155,108,.5); animation: pulse 2s infinite; }
+  .badge.paused{ background:var(--warn-soft); color:var(--warn); }
+  .badge.paused .dot{ background:var(--warn); }
+  .badge.closed{ background:var(--off-soft); color:var(--off); }
+  .badge.closed .dot{ background:var(--off); }
+  @keyframes pulse{
+    0%{ box-shadow:0 0 0 0 rgba(26,155,108,.45); }
+    70%{ box-shadow:0 0 0 5px rgba(26,155,108,0); }
+    100%{ box-shadow:0 0 0 0 rgba(26,155,108,0); }
+  }
+
+  .empty-row td{ text-align:center; padding:48px 12px; color:var(--text-faint); font-size:13px; }
+
+  /* Footer / pagination */
+  .table-foot{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:12px 20px; font-size:12.5px; color:var(--text-muted);
+    flex-wrap:wrap; gap:10px;
+  }
+  .pager{ display:flex; align-items:center; gap:6px; }
+  .pager button{
+    height:28px; width:28px; padding:0; font-size:12px;
+    background:#fff; border:1px solid var(--border-strong); color:var(--text);
+  }
+  .pager button.active{ background:var(--primary); border-color:var(--primary); color:#fff; }
+  .pager button:disabled{ opacity:0.4; cursor:not-allowed; }
+
+  /* Toast */
+  .toast{
+    position:fixed; right:24px; bottom:24px;
+    background:var(--text); color:#fff; padding:11px 18px;
+    border-radius:7px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.18);
+    opacity:0; transform:translateY(8px); pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease;
+    display:flex; align-items:center; gap:8px;
+  }
+  .toast.show{ opacity:1; transform:translateY(0); }
+  .toast .dot{ width:6px; height:6px; border-radius:50%; background:var(--ok); }
+
+  @media (max-width:900px){
+    .filter-grid{ grid-template-columns:1fr 1fr; }
+    .filter-actions{ grid-column:1/-1; justify-content:flex-end; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>门店数据查看与导出</h1>
+      <div class="sub">按门店ID / 名称 / 省市区筛选，支持导出全量或筛选结果</div>
+    </div>
+    <div class="head-meta" id="updatedAt"></div>
+  </div>
+
+  <!-- 筛选区 -->
+  <div class="card filter-card">
+    <div class="filter-grid">
+      <div class="field">
+        <label>门店ID</label>
+        <input type="text" id="f-id" placeholder="例如 ST10023">
+      </div>
+      <div class="field">
+        <label>门店名称</label>
+        <input type="text" id="f-name" placeholder="支持模糊搜索">
+      </div>
+      <div class="field">
+        <label>省</label>
+        <select id="f-province"><option value="">全部</option></select>
+      </div>
+      <div class="field">
+        <label>市</label>
+        <select id="f-city" disabled><option value="">全部</option></select>
+      </div>
+      <div class="field">
+        <label>区</label>
+        <select id="f-district" disabled><option value="">全部</option></select>
+      </div>
+      <div class="filter-actions">
+        <button class="btn-ghost" id="btn-reset">重置</button>
+        <button class="btn-primary" id="btn-search">查询</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 列表区 -->
+  <div class="card">
+    <div class="toolbar">
+      <div class="count">共 <b id="totalCount">0</b> 家门店<span id="filterTag" style="margin-left:6px;color:var(--text-faint);"></span></div>
+      <div class="export-group">
+        <span class="export-hint">导出：</span>
+        <button class="btn-export" id="btn-export-filtered">导出筛选结果</button>
+        <button class="btn-export-outline" id="btn-export-all">导出全量数据</button>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="id-col">门店ID</th>
+            <th>门店名称</th>
+            <th>省</th>
+            <th>市</th>
+            <th>区</th>
+            <th>门店地址</th>
+            <th>营业状态</th>
+            <th>营业时间</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="table-foot">
+      <div id="pageInfo"></div>
+      <div class="pager" id="pager"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"><span class="dot"></span><span id="toastMsg"></span></div>
+
+<script>
+/* ---------------- 模拟数据 ---------------- */
+const GEO = {
+  "上海市": { "上海市": ["浦东新区","徐汇区","静安区","闵行区"] },
+  "北京市": { "北京市": ["朝阳区","海淀区","东城区","丰台区"] },
+  "广东省": { "广州市": ["天河区","越秀区","番禺区"], "深圳市": ["南山区","福田区","龙岗区"] },
+  "浙江省": { "杭州市": ["西湖区","余杭区","滨江区"], "宁波市": ["海曙区","鄞州区"] },
+  "江苏省": { "南京市": ["鼓楼区","建邺区"], "苏州市": ["姑苏区","工业园区"] },
+  "四川省": { "成都市": ["锦江区","武侯区","高新区"] }
+};
+
+const STATUS = [
+  { key:"open",   label:"营业中" },
+  { key:"paused", label:"暂停营业" },
+  { key:"closed", label:"已关闭" }
+];
+
+const STORE_NAMES = ["途虎养车","途虎旗舰店","途虎快修","途虎轮胎中心","途虎服务站"];
+
+function pad(n){ return String(n).padStart(4,"0"); }
+function randPick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function randTime(){
+  const openH = randPick([7,8,8,9]);
+  const closeH = randPick([19,20,21,22]);
+  return `${String(openH).padStart(2,"0")}:00-${String(closeH).padStart(2,"0")}:00`;
+}
+
+function buildMockData(){
+  const rows = [];
+  let idx = 1;
+  Object.keys(GEO).forEach(prov=>{
+    Object.keys(GEO[prov]).forEach(city=>{
+      GEO[prov][city].forEach(dist=>{
+        // 每个区生成 2-3 家门店
+        const n = 2 + (idx % 2);
+        for(let i=0;i<n;i++){
+          const status = idx % 9 === 0 ? "closed" : (idx % 7 === 0 ? "paused" : "open");
+          rows.push({
+            id: "ST" + pad(idx),
+            name: `${city}${dist}${randPick(STORE_NAMES)}${i>0?i+1+"号店":""}`,
+            province: prov,
+            city: city,
+            district: dist,
+            address: `${city}${dist}${randPick(["人民路","中山路","科技大道","建设路","滨江路"])}${(idx*7)%300+1}号`,
+            status: status,
+            statusLabel: STATUS.find(s=>s.key===status).label,
+            hours: status === "closed" ? "—" : randTime()
+          });
+          idx++;
+        }
+      });
+    });
+  });
+  return rows;
+}
+
+const ALL_DATA = buildMockData();
+let filteredData = ALL_DATA.slice();
+let currentPage = 1;
+const PAGE_SIZE = 10;
+
+/* ---------------- 省市区级联 ---------------- */
+const $ = sel => document.querySelector(sel);
+const provinceSel = $("#f-province");
+const citySel = $("#f-city");
+const districtSel = $("#f-district");
+
+function fillSelect(sel, options, placeholder){
+  sel.innerHTML = `<option value="">${placeholder}</option>` + options.map(o=>`<option value="${o}">${o}</option>`).join("");
+}
+
+fillSelect(provinceSel, Object.keys(GEO), "全部");
+
+provinceSel.addEventListener("change", ()=>{
+  const prov = provinceSel.value;
+  if(!prov){
+    fillSelect(citySel, [], "全部"); citySel.disabled = true;
+    fillSelect(districtSel, [], "全部"); districtSel.disabled = true;
+    return;
+  }
+  fillSelect(citySel, Object.keys(GEO[prov]), "全部");
+  citySel.disabled = false;
+  fillSelect(districtSel, [], "全部"); districtSel.disabled = true;
+});
+
+citySel.addEventListener("change", ()=>{
+  const prov = provinceSel.value, city = citySel.value;
+  if(!city){ fillSelect(districtSel, [], "全部"); districtSel.disabled = true; return; }
+  fillSelect(districtSel, GEO[prov][city], "全部");
+  districtSel.disabled = false;
+});
+
+/* ---------------- 筛选逻辑 ---------------- */
+function applyFilter(){
+  const id = $("#f-id").value.trim().toLowerCase();
+  const name = $("#f-name").value.trim().toLowerCase();
+  const prov = provinceSel.value, city = citySel.value, dist = districtSel.value;
+
+  filteredData = ALL_DATA.filter(r=>{
+    if(id && !r.id.toLowerCase().includes(id)) return false;
+    if(name && !r.name.toLowerCase().includes(name)) return false;
+    if(prov && r.province !== prov) return false;
+    if(city && r.city !== city) return false;
+    if(dist && r.district !== dist) return false;
+    return true;
+  });
+
+  const hasFilter = id || name || prov || city || dist;
+  $("#filterTag").textContent = hasFilter ? "（已筛选）" : "";
+
+  currentPage = 1;
+  render();
+}
+
+$("#btn-search").addEventListener("click", applyFilter);
+$("#btn-reset").addEventListener("click", ()=>{
+  $("#f-id").value = ""; $("#f-name").value = "";
+  provinceSel.value = ""; provinceSel.dispatchEvent(new Event("change"));
+  filteredData = ALL_DATA.slice();
+  $("#filterTag").textContent = "";
+  currentPage = 1;
+  render();
+});
+["#f-id","#f-name"].forEach(sel=>{
+  $(sel).addEventListener("keydown", e=>{ if(e.key === "Enter") applyFilter(); });
+});
+
+/* ---------------- 渲染 ---------------- */
+function statusBadge(row){
+  const cls = row.status === "open" ? "open" : (row.status === "paused" ? "paused" : "closed");
+  return `<span class="badge ${cls}"><span class="dot"></span>${row.statusLabel}</span>`;
+}
+
+function render(){
+  $("#totalCount").textContent = filteredData.length;
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE));
+  if(currentPage > totalPages) currentPage = totalPages;
+
+  const start = (currentPage-1)*PAGE_SIZE;
+  const pageRows = filteredData.slice(start, start+PAGE_SIZE);
+
+  const tbody = $("#tableBody");
+  if(pageRows.length === 0){
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="8">没有符合条件的门店，试试调整筛选条件</td></tr>`;
+  } else {
+    tbody.innerHTML = pageRows.map(r=>`
+      <tr>
+        <td class="id">${r.id}</td>
+        <td class="name">${r.name}</td>
+        <td>${r.province}</td>
+        <td>${r.city}</td>
+        <td>${r.district}</td>
+        <td class="addr">${r.address}</td>
+        <td>${statusBadge(r)}</td>
+        <td class="id">${r.hours}</td>
+      </tr>
+    `).join("");
+  }
+
+  $("#pageInfo").textContent = filteredData.length
+    ? `第 ${currentPage} / ${totalPages} 页，共 ${filteredData.length} 条`
+    : "";
+  renderPager(totalPages);
+}
+
+function renderPager(totalPages){
+  const pager = $("#pager");
+  let html = `<button ${currentPage===1?"disabled":""} data-page="prev">‹</button>`;
+  for(let p=1;p<=totalPages;p++){
+    if(totalPages > 7 && p!==1 && p!==totalPages && Math.abs(p-currentPage)>1){
+      if(p === 2 || p === totalPages-1) html += `<span style="padding:0 4px;color:var(--text-faint)">…</span>`;
+      continue;
+    }
+    html += `<button class="${p===currentPage?'active':''}" data-page="${p}">${p}</button>`;
+  }
+  html += `<button ${currentPage===totalPages?"disabled":""} data-page="next">›</button>`;
+  pager.innerHTML = html;
+  pager.querySelectorAll("button").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const v = btn.dataset.page;
+      if(v === "prev") currentPage = Math.max(1, currentPage-1);
+      else if(v === "next") currentPage = Math.min(totalPages, currentPage+1);
+      else currentPage = parseInt(v);
+      render();
+    });
+  });
+}
+
+/* ---------------- 导出 ---------------- */
+function exportToExcel(rows, filenamePrefix){
+  if(rows.length === 0){
+    showToast("没有可导出的数据");
+    return;
+  }
+  const exportRows = rows.map(r=>({
+    "门店ID": r.id,
+    "门店名称": r.name,
+    "省": r.province,
+    "市": r.city,
+    "区": r.district,
+    "门店地址": r.address,
+    "营业状态": r.statusLabel,
+    "营业时间": r.hours
+  }));
+  const ws = XLSX.utils.json_to_sheet(exportRows);
+  ws['!cols'] = [
+    {wch:10},{wch:26},{wch:8},{wch:8},{wch:8},{wch:34},{wch:10},{wch:14}
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "门店数据");
+  const date = new Date();
+  const stamp = `${date.getFullYear()}${String(date.getMonth()+1).padStart(2,"0")}${String(date.getDate()).padStart(2,"0")}`;
+  XLSX.writeFile(wb, `${filenamePrefix}_${stamp}.xlsx`);
+  showToast(`已导出 ${rows.length} 条门店数据`);
+}
+
+$("#btn-export-filtered").addEventListener("click", ()=>{
+  exportToExcel(filteredData, "门店数据_筛选结果");
+});
+$("#btn-export-all").addEventListener("click", ()=>{
+  exportToExcel(ALL_DATA, "门店数据_全量");
+});
+
+/* ---------------- Toast ---------------- */
+let toastTimer;
+function showToast(msg){
+  const toast = $("#toast");
+  $("#toastMsg").textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toast.classList.remove("show"), 2200);
+}
+
+/* ---------------- 初始化 ---------------- */
+$("#updatedAt").textContent = "数据更新至 " + new Date().toLocaleString("zh-CN", {hour12:false});
+render();
+</script>
+</body>
+</html>
